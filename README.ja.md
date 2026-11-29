@@ -126,8 +126,7 @@ ref はコンポーネントがブラウザでマウントされた時点で設�
 ## サーバーサイド検証
 
 `validateCaptchalaToken(event, passToken, options?)` は `server/` で自動インポートされます。
-プライベート runtime config のキーとシークレットを使い、`pass_token` と `client_ip` を付けて
-`POST https://verify.captcha.la/v1/validate` を呼び出します：
+プライベート runtime config のキーとシークレットを使い、サーバー上でパストークンを検証します：
 
 ```ts
 // server/api/login.post.ts
@@ -152,25 +151,22 @@ export default defineEventHandler(async (event) => {
 | `clientIp` | `string \| false` | リクエストの IP | エンドユーザーの IP。`false` を指定すると送信しません |
 | `xForwardedFor` | `boolean` | `false` | `X-Forwarded-For` から IP を読み取ります。このヘッダーを設定するプロキシの背後にある場合にのみ有効にしてください |
 
-これは API を自分で呼び出すのと同じリクエストです：
+Nuxt のサーバールート以外では、サーバー SDK で同じ検証ができます（例: [`@captcha-la/node`](https://www.npmjs.com/package/@captcha-la/node)）：
 
 ```js
-const response = await fetch('https://verify.captcha.la/v1/validate', {
-  method: 'POST',
-  headers: {
-    'Content-Type': 'application/json',
-    'X-App-Key': process.env.CAPTCHALA_APP_KEY,
-    'X-App-Secret': process.env.CAPTCHALA_APP_SECRET
-  },
-  // pass_token = result.token from @success; client_ip is optional but recommended
-  body: JSON.stringify({ pass_token: token, client_ip: clientIp })
-})
+import { CaptchaLaClient } from '@captcha-la/node'
 
-const result = await response.json()
-if (result.code === 0 && result.data.valid === true) {
+// Reads CAPTCHALA_APP_KEY / CAPTCHALA_APP_SECRET from the environment
+const captchala = new CaptchaLaClient()
+
+// token = result.token from @success; clientIp is optional but recommended
+const result = await captchala.validate(token, { clientIp })
+if (result.valid) {
   // Token is valid, proceed with the request
 }
 ```
+
+[PHP](https://github.com/Captcha-La/captchala-php)、[Python](https://github.com/Captcha-La/captchala-python)、[Go](https://github.com/Captcha-La/captchala-go) 向けのサーバー SDK もあります。
 
 CI やローカル開発では、公開されている
 [テストキー](https://docs.captcha.la/api-reference#test-keys) を
@@ -181,7 +177,7 @@ CI やローカル開発では、公開されている
 ## 本番環境：`serverToken` の利用
 
 本番環境（ログイン、登録、決済など）では、**サーバー発行トークンフロー** を推奨します。
-サーバーが `POST /v1/server/challenge/issue` でワンタイムの `server_token`（TTL 5 分）を発行し、
+サーバーが App Key と App Secret でワンタイムの `server_token`（TTL 5 分）を発行し、
 ブラウザはそれを使ってウィジェットを描画します。この呼び出しは `issueCaptchalaServerToken(event, { action, ttl })` が行います：
 
 ```ts
@@ -208,7 +204,7 @@ function onSuccess(result) {
 ```
 
 注意事項：
-- `X-App-Secret` をブラウザのコードに埋め込まないでください。このモジュールはシークレットをプライベート runtime config に保持します。
+- App Secret をブラウザのコードに埋め込まないでください。このモジュールはシークレットをプライベート runtime config に保持します。
 - 各 `server_token` は 1 回しか使用できません。ウィジェットをマウントするたびに再発行してください。
 - `server_token_required=false` のレガシーアプリでは、引き続き公開 `appKey` のみのフローを利用できます。
 

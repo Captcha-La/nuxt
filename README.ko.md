@@ -126,8 +126,7 @@ ref는 컴포넌트가 브라우저에서 마운트된 뒤에 설정됩니다.
 ## 서버 측 검증
 
 `validateCaptchalaToken(event, passToken, options?)`는 `server/`에 자동 임포트됩니다.
-private 런타임 설정의 키와 시크릿을 사용해 `pass_token`과 `client_ip`로
-`POST https://verify.captcha.la/v1/validate`를 호출합니다.
+private 런타임 설정의 키와 시크릿을 사용해 서버에서 pass token을 검증합니다.
 
 ```ts
 // server/api/login.post.ts
@@ -152,25 +151,22 @@ export default defineEventHandler(async (event) => {
 | `clientIp` | `string \| false` | 요청 IP | 최종 사용자의 IP. `false`이면 생략합니다 |
 | `xForwardedFor` | `boolean` | `false` | `X-Forwarded-For`에서 IP를 읽습니다. 이 헤더를 설정하는 프록시 뒤에 있을 때만 켜세요 |
 
-API를 직접 호출하는 것과 같은 요청입니다.
+Nuxt 서버 라우트 밖에서는 서버 SDK로 같은 검증을 할 수 있습니다(예: [`@captcha-la/node`](https://www.npmjs.com/package/@captcha-la/node)).
 
 ```js
-const response = await fetch('https://verify.captcha.la/v1/validate', {
-  method: 'POST',
-  headers: {
-    'Content-Type': 'application/json',
-    'X-App-Key': process.env.CAPTCHALA_APP_KEY,
-    'X-App-Secret': process.env.CAPTCHALA_APP_SECRET
-  },
-  // pass_token = result.token from @success; client_ip is optional but recommended
-  body: JSON.stringify({ pass_token: token, client_ip: clientIp })
-})
+import { CaptchaLaClient } from '@captcha-la/node'
 
-const result = await response.json()
-if (result.code === 0 && result.data.valid === true) {
+// Reads CAPTCHALA_APP_KEY / CAPTCHALA_APP_SECRET from the environment
+const captchala = new CaptchaLaClient()
+
+// token = result.token from @success; clientIp is optional but recommended
+const result = await captchala.validate(token, { clientIp })
+if (result.valid) {
   // Token is valid, proceed with the request
 }
 ```
+
+[PHP](https://github.com/Captcha-La/captchala-php), [Python](https://github.com/Captcha-La/captchala-python), [Go](https://github.com/Captcha-La/captchala-go)용 서버 SDK도 있습니다.
 
 CI나 로컬 개발에서는 공개
 [테스트 키](https://docs.captcha.la/api-reference#test-keys)를
@@ -181,7 +177,7 @@ CI나 로컬 개발에서는 공개
 ## 프로덕션: `serverToken` 사용
 
 프로덕션(로그인, 회원가입, 결제 등)에서는 **서버 발급 토큰 플로우**를 권장합니다.
-서버가 `POST /v1/server/challenge/issue`로 일회용 `server_token`(TTL 5분)을 발급하고,
+서버가 App Key와 App Secret으로 일회용 `server_token`(TTL 5분)을 발급하고,
 브라우저는 그 토큰으로 위젯을 렌더링합니다. 이 호출은
 `issueCaptchalaServerToken(event, { action, ttl })`가 처리합니다.
 
@@ -209,7 +205,7 @@ function onSuccess(result) {
 ```
 
 참고:
-- `X-App-Secret`을 브라우저 코드에 절대 넣지 마세요. 이 모듈은 시크릿을 private 런타임 설정에 보관합니다.
+- App Secret을 브라우저 코드에 절대 넣지 마세요. 이 모듈은 시크릿을 private 런타임 설정에 보관합니다.
 - 각 `server_token`은 정확히 한 번만 사용할 수 있습니다. 위젯을 마운트할 때마다 새로 발급하세요.
 - `server_token_required=false`인 기존 앱은 공개 `appKey`만 사용하는 플로우를 계속 쓸 수 있습니다.
 

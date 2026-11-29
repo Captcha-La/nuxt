@@ -125,8 +125,7 @@ const captchaRef = ref()
 ## 服务端校验
 
 `validateCaptchalaToken(event, passToken, options?)` 在 `server/` 中自动导入。它使用私有
-runtime config 中的 key 和 secret，带 `pass_token` 与 `client_ip` 调用
-`POST https://verify.captcha.la/v1/validate`：
+runtime config 中的 key 和 secret，在你的服务端校验 pass token：
 
 ```ts
 // server/api/login.post.ts
@@ -150,33 +149,30 @@ export default defineEventHandler(async (event) => {
 | `clientIp` | `string \| false` | 请求 IP | 终端用户 IP；传 `false` 则不发送 |
 | `xForwardedFor` | `boolean` | `false` | 从 `X-Forwarded-For` 读取 IP。仅在会设置该头的代理之后开启 |
 
-等价于自己调用 API：
+在 Nuxt 服务端路由之外，可以用服务端 SDK 做同样的校验，例如 [`@captcha-la/node`](https://www.npmjs.com/package/@captcha-la/node)：
 
 ```js
-const response = await fetch('https://verify.captcha.la/v1/validate', {
-  method: 'POST',
-  headers: {
-    'Content-Type': 'application/json',
-    'X-App-Key': process.env.CAPTCHALA_APP_KEY,
-    'X-App-Secret': process.env.CAPTCHALA_APP_SECRET
-  },
-  // pass_token = @success 返回的 result.token；client_ip 可选但推荐传
-  body: JSON.stringify({ pass_token: token, client_ip: clientIp })
-})
+import { CaptchaLaClient } from '@captcha-la/node'
 
-const result = await response.json()
-if (result.code === 0 && result.data.valid === true) {
+// Reads CAPTCHALA_APP_KEY / CAPTCHALA_APP_SECRET from the environment
+const captchala = new CaptchaLaClient()
+
+// token = @success 返回的 result.token；clientIp 可选但推荐传
+const result = await captchala.validate(token, { clientIp })
+if (result.valid) {
   // token 有效，继续处理请求
 }
 ```
+
+另有 [PHP](https://github.com/Captcha-La/captchala-php)、[Python](https://github.com/Captcha-La/captchala-python)、[Go](https://github.com/Captcha-La/captchala-go) 服务端 SDK。
 
 在 CI 或本地开发中，可以把公开的 [测试 key](https://docs.captcha.la/api-reference#test-keys)
 设为 `NUXT_CAPTCHALA_APP_KEY` / `NUXT_CAPTCHALA_APP_SECRET`，无需完成验证即可测试这条路径。
 
 ## 生产环境：使用 `serverToken`
 
-生产环境（登录、注册、支付等）推荐使用 **服务端签发 token 流程**。你的服务端通过
-`POST /v1/server/challenge/issue` 生成一次性 `server_token`（有效期 5 分钟），浏览器用它
+生产环境（登录、注册、支付等）推荐使用 **服务端签发 token 流程**。你的服务端用 App Key 和 App Secret
+生成一次性 `server_token`（有效期 5 分钟），浏览器用它
 渲染组件。`issueCaptchalaServerToken(event, { action, ttl })` 完成这次调用：
 
 ```ts
@@ -203,7 +199,7 @@ function onSuccess(result) {
 ```
 
 注意：
-- 永远不要把 `X-App-Secret` 写进浏览器代码。本模块把它保存在私有 runtime config 中。
+- 永远不要把 App Secret 写进浏览器代码。本模块把它保存在私有 runtime config 中。
 - 每个 `server_token` 只能使用一次，每次挂载组件前重新获取。
 - `server_token_required=false` 的旧应用仍可只用公开 `appKey` 接入。
 

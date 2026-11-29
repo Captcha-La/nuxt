@@ -126,8 +126,7 @@ La ref queda definida en cuanto el componente se ha montado en el navegador.
 ## Validación en el servidor
 
 `validateCaptchalaToken(event, passToken, options?)` se importa automáticamente en
-`server/`. Llama a `POST https://verify.captcha.la/v1/validate` con
-`pass_token` y `client_ip`, usando la clave y el secreto de la runtime config
+`server/`. Valida el pass token en tu servidor, usando la clave y el secreto de la runtime config
 privada:
 
 ```ts
@@ -153,25 +152,22 @@ rechazo dan `valid: false` (fail closed). Opciones:
 | `clientIp` | `string \| false` | IP de la petición | La IP del usuario final; `false` la omite |
 | `xForwardedFor` | `boolean` | `false` | Lee la IP de `X-Forwarded-For`. Actívalo solo detrás de un proxy que la establezca |
 
-Es la misma petición que harías llamando tú mismo a la API:
+Fuera de una ruta de servidor de Nuxt, un SDK de servidor hace la misma comprobación, aquí [`@captcha-la/node`](https://www.npmjs.com/package/@captcha-la/node):
 
 ```js
-const response = await fetch('https://verify.captcha.la/v1/validate', {
-  method: 'POST',
-  headers: {
-    'Content-Type': 'application/json',
-    'X-App-Key': process.env.CAPTCHALA_APP_KEY,
-    'X-App-Secret': process.env.CAPTCHALA_APP_SECRET
-  },
-  // pass_token = result.token from @success; client_ip is optional but recommended
-  body: JSON.stringify({ pass_token: token, client_ip: clientIp })
-})
+import { CaptchaLaClient } from '@captcha-la/node'
 
-const result = await response.json()
-if (result.code === 0 && result.data.valid === true) {
+// Reads CAPTCHALA_APP_KEY / CAPTCHALA_APP_SECRET from the environment
+const captchala = new CaptchaLaClient()
+
+// token = result.token from @success; clientIp is optional but recommended
+const result = await captchala.validate(token, { clientIp })
+if (result.valid) {
   // Token is valid, proceed with the request
 }
 ```
+
+También hay SDK de servidor para [PHP](https://github.com/Captcha-La/captchala-php), [Python](https://github.com/Captcha-La/captchala-python) y [Go](https://github.com/Captcha-La/captchala-go).
 
 Para CI o desarrollo local puedes usar las
 [claves de prueba](https://docs.captcha.la/api-reference#test-keys) públicas como
@@ -183,7 +179,7 @@ sin resolver un CAPTCHA.
 
 Para producción (inicio de sesión, registro, pagos, etc.) recomendamos el
 **flujo con token emitido por el servidor**. Tu servidor genera un `server_token` de un solo uso
-(TTL de 5 minutos) con `POST /v1/server/challenge/issue` y el navegador renderiza el
+(TTL de 5 minutos) con tu App Key y tu App Secret y el navegador renderiza el
 widget con él. `issueCaptchalaServerToken(event, { action, ttl })` hace la llamada:
 
 ```ts
@@ -210,7 +206,7 @@ function onSuccess(result) {
 ```
 
 Notas:
-- Nunca incluyas `X-App-Secret` en el código del navegador. El módulo lo guarda en la runtime config privada.
+- Nunca incluyas tu App Secret en el código del navegador. El módulo lo guarda en la runtime config privada.
 - Cada `server_token` se puede usar exactamente una vez. Genera uno nuevo antes de cada montaje del widget.
 - Las aplicaciones antiguas con `server_token_required=false` pueden seguir usando el flujo público solo con `appKey`.
 
